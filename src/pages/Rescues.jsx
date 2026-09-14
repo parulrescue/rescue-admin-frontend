@@ -324,7 +324,7 @@ export default function Rescues() {
         to_pincode: rescue.to_pincode || "",
         to_area: rescue.to_area || "",
         status: rescue.status || "pending",
-        createdAt: rescue.createdAt ? toDatetimeLocal(rescue.createdAt) : "",
+        rescue_date: rescue.rescue_date ? toDatetimeLocal(rescue.rescue_date) : "",
       });
       const imgs = Array.isArray(rescue.images) ? rescue.images : rescue.images?.id ? [rescue.images] : [];
       setExistingMedia(imgs);
@@ -427,7 +427,7 @@ export default function Rescues() {
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-1.5 text-sm text-slate-500">
                           <Calendar size={14} className="text-slate-400" />
-                          {new Date(r.createdAt).toLocaleDateString()}
+                          {new Date(r.rescue_date).toLocaleDateString()}
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">
@@ -480,8 +480,8 @@ export default function Rescues() {
               </select>
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-700">Created Date</label>
-              <input type="datetime-local" value={editForm.createdAt || ""} onChange={(e) => setEditForm({ ...editForm, createdAt: e.target.value })} className={inputClass} />
+              <label className="text-sm font-semibold text-slate-700">Rescue Date</label>
+              <input type="datetime-local" value={editForm.rescue_date || ""} onChange={(e) => setEditForm({ ...editForm, rescue_date: e.target.value })} className={inputClass} />
             </div>
           </div>
 

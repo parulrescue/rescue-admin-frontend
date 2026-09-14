@@ -211,7 +211,7 @@ export default function RescueDetail() {
               <h1 className="text-xl font-bold text-slate-900">Rescue #{rescue.id}</h1>
               <div className="flex items-center gap-1.5 text-sm text-slate-500 mt-0.5">
                 <Calendar size={14} />
-                {new Date(rescue.createdAt).toLocaleString()}
+                {new Date(rescue.rescue_date).toLocaleString()}
               </div>
             </div>
           </div>
