@@ -12,6 +12,13 @@ import Pagination from "../components/Pagination";
 import { Search, Eye, Edit2, Trash2, Calendar, ChevronDown, ChevronLeft, ChevronRight, Clock, Loader2, CheckCircle2, XCircle, Upload, X, AlertTriangle, Play, Video } from "lucide-react";
 
 
+function toDatetimeLocal(dateStr) {
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function resolveMediaUrl(url) {
   if (!url) return "";
   if (url.startsWith("http")) return url;
@@ -317,6 +324,7 @@ export default function Rescues() {
         to_pincode: rescue.to_pincode || "",
         to_area: rescue.to_area || "",
         status: rescue.status || "pending",
+        createdAt: rescue.createdAt ? toDatetimeLocal(rescue.createdAt) : "",
       });
       const imgs = Array.isArray(rescue.images) ? rescue.images : rescue.images?.id ? [rescue.images] : [];
       setExistingMedia(imgs);
@@ -470,6 +478,10 @@ export default function Rescues() {
               <select value={editForm.status || "pending"} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })} className={selectClass}>
                 {statuses.map((s) => <option key={s} value={s}>{statusConfig[s].label}</option>)}
               </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-slate-700">Created Date</label>
+              <input type="datetime-local" value={editForm.createdAt || ""} onChange={(e) => setEditForm({ ...editForm, createdAt: e.target.value })} className={inputClass} />
             </div>
           </div>
 
