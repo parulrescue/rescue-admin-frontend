@@ -114,8 +114,8 @@ export default function Dashboard() {
                       <DollarSign size={20} />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-slate-900">{l.category || "Uncategorized"}</p>
-                      <p className="text-xs text-slate-500 mt-0.5">{l.description || new Date(l.createdAt).toLocaleDateString()}</p>
+                      <p className="text-sm font-medium text-slate-900">{l.category?.name || "Uncategorized"}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">{l.description || new Date(l.entry_date || l.createdAt).toLocaleDateString()}</p>
                     </div>
                   </div>
                   <div className={`font-bold ${l.type === "credit" ? "text-amber-600" : "text-red-600"}`}>

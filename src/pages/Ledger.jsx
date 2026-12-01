@@ -3,37 +3,71 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getLedgerEntries, getLedgerSummary, createLedgerEntry, updateLedgerEntry, deleteLedgerEntry } from "../api/ledger";
 import Modal from "../components/Modal";
 import Pagination from "../components/Pagination";
-import { Plus, Search, Trash2, TrendingUp, TrendingDown, DollarSign, Calendar, Edit2, ImagePlus, X, Image as ImageIcon } from "lucide-react";
+import CategorySelect from "../components/CategorySelect";
+import { Plus, Search, Trash2, TrendingUp, TrendingDown, DollarSign, Calendar, Edit2, ImagePlus, X, Filter, Image as ImageIcon } from "lucide-react";
 
 const inputClass = "w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-slate-500/20 focus:border-slate-500 outline-none transition-all text-sm";
 const selectClass = "w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all text-sm bg-white appearance-none cursor-pointer bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:14px] bg-[right_12px_center] bg-no-repeat";
+
+// "2026-12-01" -> local date string, without UTC timezone shift
+const formatDate = (d) => {
+  if (!d) return "—";
+  const [y, m, day] = String(d).slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString();
+};
+
+function FilteredBadge({ show, title, dark }) {
+  if (!show) return null;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${dark ? "bg-amber-400/20 text-amber-300" : "bg-amber-100 text-amber-700"}`} title={title}>
+      <Filter size={10} /> Filtered
+    </span>
+  );
+}
 
 export default function Ledger() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState(null); // { id, name } | null
   const [modal, setModal] = useState({ open: false, mode: "create", entry: null });
-  const [form, setForm] = useState({ type: "credit", amount: "", category: "", description: "", reference_id: "" });
+  const emptyForm = { type: "credit", amount: "", entry_date: "", category: null, description: "", reference_id: "" };
+  const [form, setForm] = useState(emptyForm);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState("");
   const [removePhoto, setRemovePhoto] = useState(false);
   const [viewPhoto, setViewPhoto] = useState("");
   const [error, setError] = useState("");
 
+  // Same filters drive both the list and the summary cards
+  const filters = {
+    type: typeFilter || undefined,
+    search: search.trim() || undefined,
+    category_id: categoryFilter?.id || undefined,
+  };
+  const isFiltered = !!(filters.type || filters.search || filters.category_id);
+  const clearFilters = () => { setSearch(""); setTypeFilter(""); setCategoryFilter(null); setPage(1); };
+
   const { data, isLoading } = useQuery({
-    queryKey: ["ledger", page, typeFilter, search],
-    queryFn: () => getLedgerEntries({ page, limit: 10, type: typeFilter || undefined, search: search || undefined }),
+    queryKey: ["ledger", page, filters],
+    queryFn: () => getLedgerEntries({ page, limit: 10, ...filters }),
   });
 
   const { data: summaryData } = useQuery({
-    queryKey: ["ledger-summary"],
-    queryFn: getLedgerSummary,
+    queryKey: ["ledger-summary", filters],
+    queryFn: () => getLedgerSummary(filters),
   });
 
   const entries = data?.data?.data || [];
   const pagination = data?.data?.pagination || {};
   const summary = summaryData?.data?.data || {};
+
+  const filterLabel = [
+    filters.type && (filters.type === "credit" ? "Credit" : "Debit"),
+    categoryFilter?.name,
+    filters.search && `"${filters.search}"`,
+  ].filter(Boolean).join(" · ");
 
   const createMut = useMutation({
     mutationFn: createLedgerEntry,
@@ -55,13 +89,13 @@ export default function Ledger() {
   const resetPhoto = () => { setPhotoFile(null); setPhotoPreview(""); setRemovePhoto(false); };
 
   const openCreate = () => {
-    setForm({ type: "credit", amount: "", category: "", description: "", reference_id: "" });
+    setForm(emptyForm);
     resetPhoto();
     setError("");
     setModal({ open: true, mode: "create", entry: null });
   };
   const openEdit = (entry) => {
-    setForm({ type: entry.type, amount: String(entry.amount), category: entry.category || "", description: entry.description || "", reference_id: entry.reference_id || "" });
+    setForm({ type: entry.type, amount: String(entry.amount), entry_date: entry.entry_date || "", category: entry.category?.id ? { id: entry.category.id, name: entry.category.name } : null, description: entry.description || "", reference_id: entry.reference_id || "" });
     setPhotoFile(null);
     setPhotoPreview(entry.photo_url || "");
     setRemovePhoto(false);
@@ -87,7 +121,10 @@ export default function Ledger() {
   const handleSubmit = (e) => {
     e.preventDefault();
     setError("");
-    const payload = { ...form };
+    if (!form.entry_date) return setError("Date is required");
+    if (!form.category?.id) return setError("Category is required");
+    const { category, ...rest } = form;
+    const payload = { ...rest, category_id: category.id };
     if (!payload.reference_id) delete payload.reference_id;
     if (photoFile) payload.photo = photoFile;
     if (modal.mode === "edit" && removePhoto && !photoFile) payload.remove_photo = "true";
@@ -110,15 +147,27 @@ export default function Ledger() {
       </div>
 
       {/* Stats Cards */}
+      {isFiltered && (
+        <div className="flex flex-wrap items-center gap-2 -mb-2 text-sm">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
+            <Filter size={14} /> Showing filtered totals
+          </span>
+          <span className="text-slate-500">({filterLabel}{summary.total_entries !== undefined ? ` · ${summary.total_entries} entries` : ""})</span>
+          <button onClick={clearFilters} className="text-slate-500 hover:text-slate-800 underline underline-offset-2">Clear filters</button>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-4">
             <div className="p-3 rounded-2xl bg-amber-500 text-white">
               <TrendingUp size={24} />
             </div>
-            <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full">Credit</span>
+            <div className="flex items-center gap-1.5">
+              <FilteredBadge show={isFiltered} title={filterLabel} />
+              <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full">Credit</span>
+            </div>
           </div>
-          <div className="text-slate-500 text-sm font-medium">Total Credit</div>
+          <div className="text-slate-500 text-sm font-medium">Total Credit{isFiltered && " (filtered)"}</div>
           <div className="text-3xl font-bold text-slate-900 mt-1">₹{Number(summary.total_credit || 0).toLocaleString()}</div>
         </div>
 
@@ -127,9 +176,12 @@ export default function Ledger() {
             <div className="p-3 rounded-2xl bg-rose-500 text-white">
               <TrendingDown size={24} />
             </div>
-            <span className="text-xs font-bold text-red-600 bg-red-50 px-2.5 py-1 rounded-full">Debit</span>
+            <div className="flex items-center gap-1.5">
+              <FilteredBadge show={isFiltered} title={filterLabel} />
+              <span className="text-xs font-bold text-red-600 bg-red-50 px-2.5 py-1 rounded-full">Debit</span>
+            </div>
           </div>
-          <div className="text-slate-500 text-sm font-medium">Total Debit</div>
+          <div className="text-slate-500 text-sm font-medium">Total Debit{isFiltered && " (filtered)"}</div>
           <div className="text-3xl font-bold text-slate-900 mt-1">₹{Number(summary.total_debit || 0).toLocaleString()}</div>
         </div>
 
@@ -138,8 +190,9 @@ export default function Ledger() {
             <div className="p-3 rounded-2xl bg-white/10 text-white">
               <DollarSign size={24} />
             </div>
+            <FilteredBadge show={isFiltered} title={filterLabel} dark />
           </div>
-          <div className="text-slate-400 text-sm font-medium">Net Balance</div>
+          <div className="text-slate-400 text-sm font-medium">Net Balance{isFiltered && " (filtered)"}</div>
           <div className="text-3xl font-bold text-white mt-1">₹{Number(summary.net_balance || 0).toLocaleString()}</div>
         </div>
       </div>
@@ -150,7 +203,16 @@ export default function Ledger() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
             <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search entries..." className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-500/20 focus:border-slate-500 transition-all text-sm" />
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <CategorySelect
+              value={categoryFilter}
+              onChange={(c) => { setCategoryFilter(c); setPage(1); }}
+              activeOnly={false}
+              includeDeleted
+              allowCreate={false}
+              placeholder="All Categories"
+              className="w-full sm:w-56"
+            />
             <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }} className={selectClass + " flex-1 sm:flex-none sm:w-40"}>
               <option value="">All Types</option>
               <option value="credit">Credit</option>
@@ -170,6 +232,7 @@ export default function Ledger() {
                     <th className="px-6 py-4">Date</th>
                     <th className="px-6 py-4">Description</th>
                     <th className="px-6 py-4">Category</th>
+                    <th className="px-6 py-4">Reference</th>
                     <th className="px-6 py-4">Type</th>
                     <th className="px-6 py-4">Photo</th>
                     <th className="px-6 py-4 text-right">Amount</th>
@@ -182,17 +245,25 @@ export default function Ledger() {
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
                           <Calendar size={14} className="text-slate-400" />
-                          {new Date(e.createdAt).toLocaleDateString()}
+                          {formatDate(e.entry_date)}
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="text-slate-900 font-medium">{e.description || "—"}</div>
                       </td>
                       <td className="px-6 py-4">
-                        <span className="px-2.5 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-medium">
-                          {e.category || "—"}
-                        </span>
+                        {e.category?.is_delete ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-medium" title="This category has been deleted">
+                            <span className="line-through">{e.category.name}</span>
+                            <span className="text-[10px] font-bold uppercase tracking-wide bg-red-100 px-1.5 py-0.5 rounded">Deleted</span>
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-medium">
+                            {e.category?.name || "—"}
+                          </span>
+                        )}
                       </td>
+                      <td className="px-6 py-4 text-sm text-slate-600">{e.reference_id || "—"}</td>
                       <td className="px-6 py-4">
                         <span className={`inline-flex items-center text-xs px-2.5 py-1 rounded-full font-bold uppercase tracking-tight ${e.type === "credit" ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
                           {e.type}
@@ -228,7 +299,7 @@ export default function Ledger() {
                     </tr>
                   ))}
                   {entries.length === 0 && (
-                    <tr><td colSpan={7} className="px-6 py-12 text-center text-slate-500">No entries found</td></tr>
+                    <tr><td colSpan={8} className="px-6 py-12 text-center text-slate-500">No entries found</td></tr>
                   )}
                 </tbody>
               </table>
@@ -255,16 +326,20 @@ export default function Ledger() {
             </div>
           </div>
           <div className="space-y-1.5">
+            <label className="text-sm font-semibold text-slate-700">Date <span className="text-red-500">*</span></label>
+            <input type="date" value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} required className={inputClass} />
+          </div>
+          <div className="space-y-1.5">
             <label className="text-sm font-semibold text-slate-700">Description</label>
             <input type="text" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputClass} placeholder="e.g. Monthly Donation" />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-700">Category</label>
-              <input type="text" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className={inputClass} placeholder="e.g. Donation" />
+              <label className="text-sm font-semibold text-slate-700">Category <span className="text-red-500">*</span></label>
+              <CategorySelect value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} onError={setError} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-700">Reference ID</label>
+              <label className="text-sm font-semibold text-slate-700">Reference</label>
               <input type="text" value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })} className={inputClass} />
             </div>
           </div>

@@ -1,7 +1,7 @@
 import api from "./axios";
 
 export const getLedgerEntries = (params) => api.get("/ledger", { params });
-export const getLedgerSummary = () => api.get("/ledger/summary");
+export const getLedgerSummary = (params) => api.get("/ledger/summary", { params });
 
 const toFormData = (data) => {
   const fd = new FormData();

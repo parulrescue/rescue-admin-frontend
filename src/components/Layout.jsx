@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuthStore } from "../store/authStore";
 import { logout as logoutApi } from "../api/auth";
+import { useLogo, fallbackToDefaultLogo } from "../hooks/useLogo";
 import {
   LayoutDashboard,
   Home,
@@ -15,6 +16,8 @@ import {
   X,
   Dog,
   MapPin,
+  Tags,
+  Settings,
 } from "lucide-react";
 
 const allNavItems = [
@@ -24,7 +27,9 @@ const allNavItems = [
   { to: "/animals", label: "Animals", icon: Dog, permission: "animal_view" },
   { to: "/rescues", label: "Rescues", icon: ClipboardList, permission: "rescue_view" },
   { to: "/to-addresses", label: "To Addresses", icon: MapPin, permission: "rescue_view" },
+  { to: "/ledger-categories", label: "Ledger Categories", icon: Tags, permission: "ledger_view" },
   { to: "/ledger", label: "Admin Ledger", icon: BookOpen, permission: "ledger_view" },
+  { to: "/settings", label: "Settings", icon: Settings, permission: "__admin_only__" },
 ];
 
 export default function Layout() {
@@ -33,6 +38,7 @@ export default function Layout() {
   const { admin, logout, permissions } = useAuthStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const logo = useLogo();
 
   const isAdmin = admin?.role === "admin";
 
@@ -72,7 +78,7 @@ export default function Layout() {
           }`}
       >
         <div className={`p-6 flex items-center gap-3 border-b justify-center border-slate-100  ${isSidebarOpen ? "p-2" : "py-2 p-0"}`}>
-          <img src="/logo.jpg" alt="Logo" className={` rounded-xl object-cover flex-shrink-0 ${isSidebarOpen ? "w-24 h-24" : "w-14 h-14"}`} />
+          <img src={logo} onError={fallbackToDefaultLogo} alt="Logo" className={` rounded-xl object-cover flex-shrink-0 ${isSidebarOpen ? "w-24 h-24" : "w-14 h-14"}`} />
           {/* {isSidebarOpen && (
             <span className="font-bold text-xl tracking-tight">AnimalAdmin</span>
           )} */}
@@ -121,7 +127,7 @@ export default function Layout() {
           <aside className="fixed top-0 left-0 bottom-0 w-72 bg-white z-50 md:hidden flex flex-col shadow-2xl">
             <div className="p-6 flex items-center justify-between border-b border-slate-100">
               <div className="flex items-center gap-3">
-                <img src="/logo.jpg" alt="Logo" className="w-24 h-24 rounded-xl object-cover" />
+                <img src={logo} onError={fallbackToDefaultLogo} alt="Logo" className="w-24 h-24 rounded-xl object-cover" />
                 <span className="font-bold text-xl tracking-tight">AnimalAdmin</span>
               </div>
               <button onClick={() => setIsMobileMenuOpen(false)} className="p-2 text-slate-400 hover:text-slate-900">
@@ -176,8 +182,8 @@ export default function Layout() {
               <span className="text-sm font-medium text-slate-900">{admin?.full_name || "Admin"}</span>
               <span className="text-xs text-slate-500 capitalize">{admin?.role?.replace("_", " ") || "Admin"}</span>
             </div>
-            <div className="w-10 h-10 rounded-full bg-amber-100 border-2 border-white shadow-sm flex items-center justify-center text-amber-700 font-bold">
-              {admin?.full_name?.[0]?.toUpperCase() || "A"}
+            <div className="w-10 h-10 rounded-full bg-amber-100 border-2 border-white shadow-sm overflow-hidden flex-shrink-0">
+              <img src={logo} onError={fallbackToDefaultLogo} alt="Profile" className="w-full h-full object-cover" />
             </div>
           </div>
         </header>

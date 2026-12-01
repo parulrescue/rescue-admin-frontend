@@ -13,6 +13,8 @@ import Rescues from "./pages/Rescues";
 import RescueDetail from "./pages/RescueDetail";
 import ToAddresses from "./pages/ToAddresses";
 import Ledger from "./pages/Ledger";
+import LedgerCategories from "./pages/LedgerCategories";
+import Settings from "./pages/Settings";
 import { useAuthStore } from "./store/authStore";
 
 function DashboardOrHome() {
@@ -44,6 +46,8 @@ export default function App() {
               <Route path="/rescues/:id" element={<RescueDetail />} />
               <Route path="/to-addresses" element={<ToAddresses />} />
               <Route path="/ledger" element={<Ledger />} />
+              <Route path="/ledger-categories" element={<LedgerCategories />} />
+              <Route path="/settings" element={<Settings />} />
             </Route>
           </Route>
 
