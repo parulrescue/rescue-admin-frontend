@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ImageUp, Save, X } from "lucide-react";
 import { uploadLogo } from "../api/settings";
-import { useLogo, DEFAULT_LOGO, SETTINGS_QUERY_KEY, fallbackToDefaultLogo } from "../hooks/useLogo";
+import { useLogo, DEFAULT_LOGO, SETTINGS_QUERY_KEY } from "../hooks/useLogo";
+import Logo from "../components/Logo";
 
 const MAX_SIZE = 5 * 1024 * 1024;
 const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
 
 export default function Settings() {
   const queryClient = useQueryClient();
-  const currentLogo = useLogo();
+  const { logo: currentLogo } = useLogo();
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
@@ -84,12 +85,7 @@ export default function Settings() {
         <div className="flex flex-col sm:flex-row gap-6 sm:items-center">
           <div className="flex gap-6">
             <div className="text-center">
-              <img
-                src={currentLogo}
-                onError={fallbackToDefaultLogo}
-                alt="Current logo"
-                className="w-28 h-28 rounded-2xl object-cover border border-slate-200"
-              />
+              <Logo alt="Current logo" className="w-28 h-28 rounded-2xl border border-slate-200" />
               <p className="text-xs text-slate-500 mt-2">Current{isDefault ? " (default)" : ""}</p>
             </div>
             {preview && (

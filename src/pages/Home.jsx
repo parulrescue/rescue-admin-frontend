@@ -1,7 +1,7 @@
 import { useAuthStore } from "../store/authStore";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useLogo, fallbackToDefaultLogo } from "../hooks/useLogo";
+import Logo from "../components/Logo";
 
 const quickLinks = [
   { to: "/users", label: "User Management", permission: "user_view", desc: "View and manage users" },
@@ -12,14 +12,13 @@ const quickLinks = [
 
 export default function Home() {
   const { admin, hasPermission } = useAuthStore();
-  const logo = useLogo();
 
   const available = quickLinks.filter((l) => hasPermission(l.permission));
 
   return (
     <div className="max-w-2xl mx-auto py-12 space-y-8">
       <div className="text-center">
-        <img src={logo} onError={fallbackToDefaultLogo} alt="Logo" className="w-24 h-24 rounded-2xl shadow-lg shadow-amber-200 mb-4 mx-auto object-cover" />
+        <Logo className="w-24 h-24 rounded-2xl shadow-lg shadow-amber-200 mb-4 mx-auto object-cover" />
         <h1 className="text-2xl font-bold text-slate-900">Welcome, {admin?.full_name || "Admin"}</h1>
         <p className="text-slate-500 mt-1">Select a section to get started.</p>
       </div>
