@@ -7,5 +7,3 @@ export const uploadLogo = (file) => {
   fd.append("logo", file);
   return api.post("/settings/logo", fd, { headers: { "Content-Type": "multipart/form-data" } });
 };
-
-export const resetLogo = () => api.delete("/settings/logo");

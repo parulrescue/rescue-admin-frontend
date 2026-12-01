@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ImageUp, RotateCcw, Save, X } from "lucide-react";
-import { uploadLogo, resetLogo } from "../api/settings";
+import { ImageUp, Save, X } from "lucide-react";
+import { uploadLogo } from "../api/settings";
 import { useLogo, DEFAULT_LOGO, SETTINGS_QUERY_KEY, fallbackToDefaultLogo } from "../hooks/useLogo";
 
 const MAX_SIZE = 5 * 1024 * 1024;
@@ -32,8 +32,7 @@ export default function Settings() {
     setMessage({ type: "error", text: err.response?.data?.error?.message || "Something went wrong" });
 
   const uploadMutation = useMutation({ mutationFn: uploadLogo, onSuccess, onError });
-  const resetMutation = useMutation({ mutationFn: resetLogo, onSuccess, onError });
-  const busy = uploadMutation.isPending || resetMutation.isPending;
+  const busy = uploadMutation.isPending;
 
   const handleFileChange = (e) => {
     setMessage(null);
@@ -51,12 +50,6 @@ export default function Settings() {
     }
     setFile(f);
     setPreview(URL.createObjectURL(f));
-  };
-
-  const handleReset = () => {
-    if (!window.confirm("Reset the logo to the default image?")) return;
-    setMessage(null);
-    resetMutation.mutate();
   };
 
   const isDefault = currentLogo === DEFAULT_LOGO;
@@ -137,16 +130,6 @@ export default function Settings() {
                   <X size={18} /> Cancel
                 </button>
               </>
-            )}
-            {!isDefault && !file && (
-              <button
-                type="button"
-                onClick={handleReset}
-                disabled={busy}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200 disabled:opacity-50 transition-all"
-              >
-                <RotateCcw size={18} /> {resetMutation.isPending ? "Resetting..." : "Reset to default"}
-              </button>
             )}
           </div>
         </div>
