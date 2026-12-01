@@ -2,28 +2,19 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getLedgerCategories, createLedgerCategory, updateLedgerCategory } from "../api/ledgerCategory";
 import { useAuthStore } from "../store/authStore";
-import Modal from "../components/Modal";
-import Pagination from "../components/Pagination";
-import { Plus, Search, Edit2, Tag, ToggleLeft, ToggleRight } from "lucide-react";
+import { Plus, Pencil, Tags } from "lucide-react";
+import {
+  Alert, Badge, Button, Card, CardToolbar, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Pagination,
+  RowActions, SearchInput, Select, Switch, TBody, TD, TH, THead, TR, Table, TableEmpty, TableSkeleton, cn, toast, useDebouncedValue,
+} from "../components/ui";
+import { getErrorMessage } from "../lib/format";
 
-function Switch({ checked, onChange, disabled, title }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      title={title}
-      disabled={disabled}
-      onClick={onChange}
-      className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${checked ? "bg-red-500" : "bg-slate-200"}`}
-    >
-      <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${checked ? "translate-x-5" : "translate-x-0.5"}`} />
-    </button>
-  );
-}
-
-const inputClass = "w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all text-sm";
-const selectClass = "px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all text-sm bg-white cursor-pointer";
+const statusOptions = [
+  { value: "", label: "All (incl. deleted)" },
+  { value: "active", label: "Active", dot: "bg-emerald-500" },
+  { value: "inactive", label: "Inactive", dot: "bg-slate-400" },
+  { value: "deleted", label: "Deleted", dot: "bg-rose-500" },
+];
 
 export default function LedgerCategories() {
   const queryClient = useQueryClient();
@@ -34,30 +25,32 @@ export default function LedgerCategories() {
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState("");
   const [modal, setModal] = useState({ open: false, mode: "create", category: null });
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [listError, setListError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["ledger-categories", "list", page, search, status],
-    queryFn: () => getLedgerCategories({ page, limit: 10, search: search || undefined, status: status || undefined, include_deleted: status ? undefined : "true" }),
+    queryKey: ["ledger-categories", "list", page, debouncedSearch, status],
+    queryFn: () => getLedgerCategories({ page, limit: 10, search: debouncedSearch || undefined, status: status || undefined, include_deleted: status ? undefined : "true" }),
   });
   const categories = data?.data?.data || [];
   const pagination = data?.data?.pagination || {};
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["ledger-categories"] });
-  const apiError = (err) => err.response?.data?.error?.message || "Failed";
+  const apiError = (err) => getErrorMessage(err, "Failed");
 
   const createMut = useMutation({
     mutationFn: createLedgerCategory,
-    onSuccess: () => { invalidate(); closeModal(); },
+    onSuccess: () => { invalidate(); closeModal(); toast.success("Category created"); },
     onError: (err) => setError(apiError(err)),
   });
   const updateMut = useMutation({
     mutationFn: ({ id, data }) => updateLedgerCategory(id, data),
-    onSuccess: () => { invalidate(); closeModal(); },
+    onSuccess: () => { invalidate(); closeModal(); toast.success("Category updated"); },
     onError: (err) => setError(apiError(err)),
   });
   const toggleMut = useMutation({
@@ -68,17 +61,13 @@ export default function LedgerCategories() {
   // Delete switch: one-way soft delete (deleted categories cannot be restored)
   const deleteToggleMut = useMutation({
     mutationFn: ({ id, is_delete }) => updateLedgerCategory(id, { is_delete }),
-    onSuccess: () => { setListError(""); invalidate(); },
-    onError: (err) => setListError(apiError(err)),
+    onSuccess: () => { setListError(""); invalidate(); setDeleteTarget(null); toast.success("Category deleted"); },
+    onError: (err) => { setListError(apiError(err)); setDeleteTarget(null); },
   });
 
   const onDeleteSwitch = (c) => {
     if (c.is_delete) return;
-    if (confirm(`Delete category "${c.name}"?
-
-This cannot be undone — a deleted category can't be restored. You can create a new category with the same name later.`)) {
-      deleteToggleMut.mutate({ id: c.id, is_delete: true });
-    }
+    setDeleteTarget(c);
   };
 
   const openCreate = () => { setName(""); setError(""); setModal({ open: true, mode: "create", category: null }); };
@@ -94,138 +83,125 @@ This cannot be undone — a deleted category can't be restored. You can create a
   };
 
   const isPending = createMut.isPending || updateMut.isPending;
+  const cols = canUpdate ? 5 : 4;
+  const filtered = !!(debouncedSearch || status);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900">Ledger Categories</h2>
-          <p className="text-slate-500">Manage the categories used for ledger entries.</p>
-        </div>
-        {canCreate && (
-          <button onClick={openCreate} className="inline-flex items-center gap-2 bg-amber-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-amber-700 transition-all shadow-lg shadow-amber-200">
-            <Plus size={18} /> Add Category
-          </button>
-        )}
-      </div>
+    <div>
+      <PageHeader
+        title="Ledger Categories"
+        description="Categories used to classify ledger entries."
+        actions={canCreate && <Button leftIcon={Plus} onClick={openCreate}>Add category</Button>}
+      />
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Search categories..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all text-sm"
-          />
-        </div>
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={selectClass}>
-          <option value="">All (incl. deleted)</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-          <option value="deleted">Deleted</option>
-        </select>
-      </div>
+      {listError && <Alert tone="danger" className="mb-4" onDismiss={() => setListError("")}>{listError}</Alert>}
 
-      {listError && <div className="p-3 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{listError}</div>}
+      <Card>
+        <CardToolbar>
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search categories…" className="sm:max-w-sm sm:flex-1" />
+          <Select value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} className="sm:w-52" aria-label="Status filter" />
+        </CardToolbar>
 
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 text-center text-slate-500">Loading...</div>
-        ) : categories.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3">
-              <Tag size={24} className="text-slate-400" />
-            </div>
-            <p className="text-slate-500 text-sm">No categories found</p>
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-slate-100">
-                    <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Name</th>
-                    <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Slug</th>
-                    <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Status</th>
-                    <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Deleted</th>
-                    {canUpdate && (
-                      <th className="text-right px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Actions</th>
+        <Table>
+          <THead>
+            <tr>
+              <TH>Name</TH>
+              <TH>Slug</TH>
+              <TH>Status</TH>
+              <TH>Deleted</TH>
+              {canUpdate && <TH align="right">Actions</TH>}
+            </tr>
+          </THead>
+          {isLoading ? (
+            <TableSkeleton cols={cols} />
+          ) : categories.length === 0 ? (
+            <TableEmpty
+              colSpan={cols}
+              icon={Tags}
+              title={filtered ? "No matching categories" : "No categories yet"}
+              description={filtered ? "Try a different search or status." : "Create a category to start classifying ledger entries."}
+              action={canCreate && !filtered && <Button size="sm" leftIcon={Plus} onClick={openCreate}>Add category</Button>}
+            />
+          ) : (
+            <TBody>
+              {categories.map((c) => (
+                <TR key={c.id} className={c.is_delete ? "bg-rose-50/30" : ""}>
+                  <TD>
+                    <div className="flex items-center gap-3">
+                      <span className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", c.is_delete ? "bg-slate-100 text-slate-400" : "bg-brand-50 text-brand-600")}>
+                        <Tags size={16} />
+                      </span>
+                      <span className={cn("font-semibold", c.is_delete ? "text-slate-400 line-through" : "text-slate-900")}>{c.name}</span>
+                    </div>
+                  </TD>
+                  <TD className="font-mono text-xs text-slate-500">{c.slug}</TD>
+                  <TD>
+                    {c.is_delete ? (
+                      <Badge tone="danger" dot>Deleted</Badge>
+                    ) : canUpdate ? (
+                      <div className="flex items-center gap-2">
+                        <Switch size="sm" checked={!!c.is_active} disabled={toggleMut.isPending} onChange={(next) => toggleMut.mutate({ id: c.id, is_active: next })} title={c.is_active ? "Deactivate" : "Activate"} />
+                        <span className="text-xs font-medium text-slate-500">{c.is_active ? "Active" : "Inactive"}</span>
+                      </div>
+                    ) : (
+                      <Badge tone={c.is_active ? "success" : "neutral"} dot>{c.is_active ? "Active" : "Inactive"}</Badge>
                     )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {categories.map((c) => (
-                    <tr key={c.id} className={`hover:bg-slate-50 transition-colors ${c.is_delete ? "bg-red-50/30" : ""}`}>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600 flex-shrink-0">
-                            <Tag size={16} />
-                          </div>
-                          <span className={`text-sm font-semibold ${c.is_delete ? "text-slate-400 line-through" : "text-slate-900"}`}>{c.name}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-sm text-slate-500 font-mono">{c.slug}</td>
-                      <td className="px-6 py-4">
-                        {c.is_delete ? (
-                          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-red-50 text-red-600">Deleted</span>
-                        ) : canUpdate ? (
-                          <button
-                            onClick={() => toggleMut.mutate({ id: c.id, is_active: !c.is_active })}
-                            className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full transition-colors ${c.is_active ? "bg-amber-50 text-amber-700 hover:bg-amber-100" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}
-                          >
-                            {c.is_active ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
-                            {c.is_active ? "Active" : "Inactive"}
-                          </button>
-                        ) : (
-                          <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${c.is_active ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
-                            {c.is_active ? "Active" : "Inactive"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <Switch
-                          checked={!!c.is_delete}
-                          disabled={!canDelete || c.is_delete || deleteToggleMut.isPending}
-                          onChange={() => onDeleteSwitch(c)}
-                          title={c.is_delete ? "Deleted — cannot be restored" : "Switch on to delete"}
-                        />
-                      </td>
-                      {canUpdate && (
-                        <td className="px-6 py-4 text-right">
-                          {!c.is_delete && (
-                            <button onClick={() => openEdit(c)} className="p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all">
-                              <Edit2 size={16} />
-                            </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={page} totalPages={pagination.total_pages || 1} onPageChange={setPage} />
-          </>
-        )}
-      </div>
+                  </TD>
+                  <TD>
+                    <Switch
+                      size="sm"
+                      tone="danger"
+                      checked={!!c.is_delete}
+                      disabled={!canDelete || c.is_delete || deleteToggleMut.isPending}
+                      onChange={() => onDeleteSwitch(c)}
+                      title={c.is_delete ? "Deleted — cannot be restored" : "Switch on to delete"}
+                    />
+                  </TD>
+                  {canUpdate && (
+                    <TD align="right">
+                      <RowActions>
+                        {!c.is_delete && <IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => openEdit(c)} />}
+                      </RowActions>
+                    </TD>
+                  )}
+                </TR>
+              ))}
+            </TBody>
+          )}
+        </Table>
+        <Pagination page={page} totalPages={pagination.total_pages || 1} total={pagination.total} pageSize={10} onPageChange={setPage} />
+      </Card>
 
-      <Modal open={modal.open} onClose={closeModal} title={modal.mode === "create" ? "Add Category" : "Edit Category"}>
-        {error && <div className="mb-4 p-3 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{error}</div>}
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1.5">Category Name *</label>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} className={inputClass} placeholder="e.g. Donation, Medical Supplies..." />
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={closeModal} className="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition-all">Cancel</button>
-            <button type="submit" disabled={isPending} className="px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 transition-all shadow-lg shadow-amber-200">
-              {isPending ? "Saving..." : modal.mode === "create" ? "Create" : "Update"}
-            </button>
-          </div>
+      <Modal
+        open={modal.open}
+        onClose={closeModal}
+        icon={Tags}
+        title={modal.mode === "create" ? "Add category" : "Edit category"}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeModal}>Cancel</Button>
+            <Button type="submit" form="category-form" loading={isPending}>{modal.mode === "create" ? "Create" : "Save changes"}</Button>
+          </>
+        }
+      >
+        <form id="category-form" onSubmit={handleSubmit} className="space-y-4">
+          {error && <Alert tone="danger">{error}</Alert>}
+          <Field label="Category name" required>
+            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} placeholder="e.g. Donation, Medical supplies…" autoFocus />
+          </Field>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteToggleMut.mutate({ id: deleteTarget.id, is_delete: true })}
+        title={`Delete category "${deleteTarget?.name || ""}"?`}
+        description="This cannot be undone — a deleted category can't be restored. You can create a new category with the same name later."
+        irreversible={false}
+        confirmLabel="Delete category"
+        loading={deleteToggleMut.isPending}
+      />
     </div>
   );
 }

@@ -1,131 +1,100 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { CalendarClock, ClipboardList, PawPrint, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
 import { getDashboardStats } from "../api/dashboard";
 import { useAuthStore } from "../store/authStore";
-import { Link } from "react-router-dom";
-import { Users, ClipboardList, TrendingUp, DollarSign, ArrowUpRight } from "lucide-react";
-
-const statusColors = {
-  pending: "bg-amber-50 text-amber-700",
-  in_progress: "bg-blue-50 text-blue-700",
-  completed: "bg-green-50 text-green-700",
-  cancelled: "bg-red-50 text-red-700",
-};
+import { Button, Card, CardHeader, EmptyState, LoadingState, PageHeader, StatCard } from "../components/ui";
+import { RescueStatusBadge } from "../components/RescueStatus";
+import { formatCurrency, formatDate } from "../lib/format";
 
 export default function Dashboard() {
   const admin = useAuthStore((s) => s.admin);
   const isAdmin = admin?.role === "admin";
-  const { data } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: getDashboardStats,
-  });
-
+  const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: getDashboardStats });
   const stats = data?.data?.data || {};
-
-  const statCards = [
-    { label: "Total Users", value: stats.total_users ?? "—", icon: Users, color: "bg-blue-500" },
-    { label: "Total Rescues", value: stats.total_rescues ?? "—", icon: ClipboardList, color: "bg-amber-500" },
-    { label: "Today's Rescues", value: stats.today_rescues ?? "—", icon: TrendingUp, color: "bg-indigo-500" },
-    ...(isAdmin ? [{ label: "Net Balance", value: stats.net_balance != null ? `₹${Number(stats.net_balance).toLocaleString()}` : "—", icon: DollarSign, color: "bg-rose-500" }] : []),
-  ];
+  const recentRescues = stats.recent_rescues || [];
+  const recentLedger = stats.recent_ledger || [];
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold text-slate-900">Welcome back, {admin?.full_name || "Admin"}</h2>
-        <p className="text-slate-500">Here's what's happening with your animal rescue platform today.</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title={`Welcome back, ${admin?.full_name || "Admin"}`} description="Here's what's happening on your animal rescue platform today." className="mb-0" />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {statCards.map((card) => (
-          <div key={card.label} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between mb-4">
-              <div className={`p-3 rounded-2xl ${card.color} text-white`}>
-                <card.icon size={24} />
-              </div>
-              <div className="flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full text-amber-600 bg-amber-50">
-                <ArrowUpRight size={14} />
-                Active
-              </div>
-            </div>
-            <div className="text-slate-500 text-sm font-medium">{card.label}</div>
-            <div className="text-3xl font-bold text-slate-900 mt-1">{card.value}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className={`grid grid-cols-1 ${isAdmin ? "lg:grid-cols-2" : ""} gap-6`}>
-        {/* Recent Rescues */}
-        <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-lg font-bold text-slate-900">Recent Rescues</h3>
-            <Link to="/rescues" className="text-sm text-amber-600 hover:text-amber-700 font-medium">View all</Link>
-          </div>
-          {(stats.recent_rescues || []).length === 0 ? (
-            <div className="text-center py-8">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3">
-                <ClipboardList size={24} className="text-slate-400" />
-              </div>
-              <p className="text-slate-500 text-sm">No rescues yet</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {stats.recent_rescues.map((r) => (
-                <Link key={r.id} to={`/rescues/${r.id}`} className="flex items-center justify-between hover:bg-slate-50 -mx-3 px-3 py-2 rounded-xl transition-colors">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-slate-100 flex-shrink-0 flex items-center justify-center text-slate-400">
-                      <ClipboardList size={20} />
-                    </div>
-                    <div>
-                      <p className="text-sm text-slate-900">
-                        <span className="font-bold">#{r.id}</span> — {r.animal_type}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">{new Date(r.rescue_date).toLocaleDateString()}</p>
-                    </div>
-                  </div>
-                  <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${statusColors[r.status] || ""}`}>
-                    {r.status?.replace("_", " ")}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Recent Ledger — admin only */}
+      <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isAdmin ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
+        <StatCard label="Total users" value={stats.total_users ?? "—"} icon={Users} tone="info" to="/users" hint="Registered rescuers" loading={isLoading} />
+        <StatCard label="Total rescues" value={stats.total_rescues ?? "—"} icon={ClipboardList} tone="brand" to="/rescues" hint="All time" loading={isLoading} />
+        <StatCard label="Today's rescues" value={stats.today_rescues ?? "—"} icon={CalendarClock} tone="warning" hint="Reported today" loading={isLoading} />
         {isAdmin && (
-        <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-lg font-bold text-slate-900">Recent Transactions</h3>
-            <Link to="/ledger" className="text-sm text-amber-600 hover:text-amber-700 font-medium">View all</Link>
-          </div>
-          {(!stats.recent_ledger || stats.recent_ledger.length === 0) ? (
-            <div className="text-center py-8">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3">
-                <DollarSign size={24} className="text-slate-400" />
-              </div>
-              <p className="text-slate-500 text-sm">No transactions yet</p>
-            </div>
+          <StatCard
+            label="Net balance"
+            value={stats.net_balance != null ? formatCurrency(stats.net_balance) : "—"}
+            icon={Wallet}
+            variant="highlight"
+            to="/ledger"
+            hint="Credits minus debits"
+            loading={isLoading}
+          />
+        )}
+      </div>
+
+      <div className={`grid grid-cols-1 gap-6 ${isAdmin ? "lg:grid-cols-2" : ""}`}>
+        <Card>
+          <CardHeader title="Recent rescues" description="Latest reported cases" actions={<Button as={Link} to="/rescues" variant="ghost" size="sm">View all</Button>} />
+          {isLoading ? (
+            <LoadingState />
+          ) : recentRescues.length === 0 ? (
+            <EmptyState icon={ClipboardList} title="No rescues yet" description="New rescues will show up here." />
           ) : (
-            <div className="space-y-4">
-              {stats.recent_ledger.map((l) => (
-                <div key={l.id} className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center ${l.type === "credit" ? "bg-amber-50 text-amber-600" : "bg-red-50 text-red-600"}`}>
-                      <DollarSign size={20} />
+            <ul className="divide-y divide-slate-100">
+              {recentRescues.map((r) => (
+                <li key={r.id}>
+                  <Link to={`/rescues/${r.id}`} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-slate-50">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                      <PawPrint size={17} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-900">
+                        {r.animal_type} <span className="font-normal text-slate-400">#{r.id}</span>
+                      </p>
+                      <p className="text-xs text-slate-500">{formatDate(r.rescue_date)}</p>
                     </div>
-                    <div>
-                      <p className="text-sm font-medium text-slate-900">{l.category?.name || "Uncategorized"}</p>
-                      <p className="text-xs text-slate-500 mt-0.5">{l.description || new Date(l.entry_date || l.createdAt).toLocaleDateString()}</p>
-                    </div>
-                  </div>
-                  <div className={`font-bold ${l.type === "credit" ? "text-amber-600" : "text-red-600"}`}>
-                    {l.type === "credit" ? "+" : "-"}₹{Number(l.amount).toLocaleString()}
-                  </div>
-                </div>
+                    <RescueStatusBadge status={r.status} />
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </Card>
+
+        {isAdmin && (
+          <Card>
+            <CardHeader title="Recent transactions" description="Latest ledger entries" actions={<Button as={Link} to="/ledger" variant="ghost" size="sm">View all</Button>} />
+            {isLoading ? (
+              <LoadingState />
+            ) : recentLedger.length === 0 ? (
+              <EmptyState icon={Wallet} title="No transactions yet" description="Ledger entries will show up here." />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {recentLedger.map((l) => {
+                  const credit = l.type === "credit";
+                  return (
+                    <li key={l.id} className="flex items-center gap-3 px-5 py-3">
+                      <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${credit ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>
+                        {credit ? <TrendingUp size={17} /> : <TrendingDown size={17} />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-slate-900">{l.category?.name || "Uncategorized"}</p>
+                        <p className="truncate text-xs text-slate-500">{l.description || formatDate(l.entry_date || l.createdAt)}</p>
+                      </div>
+                      <span className={`text-sm font-semibold tabular-nums ${credit ? "text-emerald-600" : "text-rose-600"}`}>
+                        {credit ? "+" : "−"}
+                        {formatCurrency(l.amount)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
         )}
       </div>
     </div>

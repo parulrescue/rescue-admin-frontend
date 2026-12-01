@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getLedgerCategories, createLedgerCategory } from "../api/ledgerCategory";
 import { ChevronDown, Plus, Check, Loader2, X } from "lucide-react";
+import { Badge, cn, controlBase, controlSize, controlState, useField } from "./ui";
 
 const norm = (s) => (s || "").trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -20,10 +21,13 @@ const norm = (s) => (s || "").trim().replace(/\s+/g, " ").toLowerCase();
  *  allowCreate  show "Create ..." when the typed name doesn't exist (default true)
  *  placeholder
  */
-export default function CategorySelect({ value, onChange, onError, activeOnly = true, includeDeleted = false, allowCreate = true, placeholder = "Search or create category", className = "" }) {
+export default function CategorySelect({ value, onChange, onError, activeOnly = true, includeDeleted = false, allowCreate = true, placeholder = "Search or create category", className = "", invalid }) {
   const queryClient = useQueryClient();
+  const field = useField();
+  const isInvalid = invalid ?? field?.invalid;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const [active, setActive] = useState(-1);
   const wrapRef = useRef(null);
   const inputRef = useRef(null);
   const dropRef = useRef(null);
@@ -48,7 +52,7 @@ export default function CategorySelect({ value, onChange, onError, activeOnly = 
     const place = () => {
       const r = wrapRef.current?.getBoundingClientRect();
       if (!r) return;
-      const gap = 4, margin = 8, ideal = 240;
+      const gap = 6, margin = 8, ideal = 260;
       const below = window.innerHeight - r.bottom - gap - margin;
       const above = r.top - gap - margin;
       const openUp = below < Math.min(ideal, 160) && above > below;
@@ -109,7 +113,7 @@ export default function CategorySelect({ value, onChange, onError, activeOnly = 
     },
   });
 
-  /** Resolve the typed text: exact match → select it, otherwise auto-create (if allowed). */
+  /** Resolve the typed text: highlighted option / exact match → select it, otherwise auto-create (if allowed). */
   const commit = () => {
     if (!q) { setText(""); setOpen(false); return; }
     if (exactMatch) return select(exactMatch);
@@ -123,78 +127,97 @@ export default function CategorySelect({ value, onChange, onError, activeOnly = 
   useEffect(() => { commitRef.current = open ? commit : () => {}; });
 
   const onKeyDown = (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
+      setOpen(true);
+      setActive((i) => Math.min(options.length - 1, i + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((i) => Math.max(0, i - 1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open && active >= 0 && options[active] && (!q || !exactMatch)) return select(options[active]);
       commit();
     } else if (e.key === "Tab") {
       commit();
     } else if (e.key === "Escape") {
+      if (open) e.stopPropagation();
       setText("");
       setOpen(false);
     }
   };
 
   return (
-    <div ref={wrapRef} className={`relative ${className}`}>
+    <div ref={wrapRef} className={cn("relative", className)}>
       <div
         onClick={() => { setOpen(true); inputRef.current?.focus(); }}
-        className={`flex items-center w-full px-3.5 py-2.5 rounded-xl border bg-white text-sm cursor-text transition-all ${open ? "border-amber-500 ring-2 ring-amber-500/20" : "border-slate-200"}`}
+        className={cn(controlBase, controlState(isInvalid, open), controlSize.md, "flex cursor-text items-center gap-1.5")}
       >
         <input
           ref={inputRef}
+          id={field?.id}
           type="text"
           value={open ? text : value?.name || ""}
-          onChange={(e) => { setText(e.target.value); setOpen(true); }}
+          onChange={(e) => { setText(e.target.value); setOpen(true); setActive(-1); }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           placeholder={value?.name || placeholder}
-          className="flex-1 min-w-0 outline-none bg-transparent placeholder:text-slate-400"
+          autoComplete="off"
+          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-slate-400"
         />
-        {createMut.isPending && <Loader2 size={14} className="animate-spin text-amber-600 mr-1" />}
+        {createMut.isPending && <Loader2 size={14} className="animate-spin text-brand-600" />}
         {value && !open && !createMut.isPending && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); select(null); }} className="p-0.5 text-slate-400 hover:text-slate-600" title="Clear">
+          <button type="button" onClick={(e) => { e.stopPropagation(); select(null); }} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Clear">
             <X size={14} />
           </button>
         )}
-        <ChevronDown size={16} className="text-slate-400 ml-1 flex-shrink-0" />
+        <ChevronDown size={16} className={cn("shrink-0 text-slate-400 transition-transform", open && "rotate-180")} />
       </div>
 
       {open && pos && createPortal(
         <div
           ref={dropRef}
           style={{ position: "fixed", left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }) }}
-          className="z-[60] bg-white border border-slate-200 rounded-xl shadow-lg overflow-auto py-1"
+          className="z-[60] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-pop animate-pop-in"
         >
           {isLoading && (
-            <div className="px-3.5 py-2 text-sm text-slate-400 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading...</div>
+            <div className="flex items-center gap-2 px-2.5 py-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Loading…</div>
           )}
-          {options.map((o) => (
-            <button
-              type="button"
-              key={o.id}
-              onClick={() => select(o)}
-              className="w-full flex items-center justify-between px-3.5 py-2 text-sm text-left hover:bg-amber-50 text-slate-700"
-            >
-              <span>
-                {o.name}
-                {!activeOnly && o.is_delete && <span className="ml-2 text-xs text-red-400">(deleted)</span>}
-                {!activeOnly && !o.is_delete && !o.is_active && <span className="ml-2 text-xs text-slate-400">(inactive)</span>}
-              </span>
-              {value?.id === o.id && <Check size={14} className="text-amber-600" />}
-            </button>
-          ))}
+          {options.map((o, i) => {
+            const isSel = value?.id === o.id;
+            return (
+              <button
+                type="button"
+                key={o.id}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => select(o)}
+                className={cn(
+                  "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm text-slate-700",
+                  i === active && "bg-slate-100 text-slate-900",
+                  isSel && "font-semibold text-brand-700"
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{o.name}</span>
+                  {!activeOnly && o.is_delete && <Badge tone="danger" size="sm">Deleted</Badge>}
+                  {!activeOnly && !o.is_delete && !o.is_active && <Badge tone="neutral" size="sm">Inactive</Badge>}
+                </span>
+                {isSel && <Check size={15} className="shrink-0 text-brand-600" />}
+              </button>
+            );
+          })}
           {!isLoading && options.length === 0 && !canCreate && (
-            <div className="px-3.5 py-2 text-sm text-slate-400">{q ? "No matching category" : allowCreate ? "No categories yet — type to create one" : "No categories"}</div>
+            <div className="px-2.5 py-4 text-center text-sm text-slate-400">{q ? "No matching category" : allowCreate ? "No categories yet — type to create one" : "No categories"}</div>
           )}
           {canCreate && (
             <button
               type="button"
               disabled={createMut.isPending}
               onClick={() => createMut.mutate(text.trim())}
-              className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-left text-amber-700 font-medium hover:bg-amber-50 border-t border-slate-100 disabled:opacity-50"
+              className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-slate-100 px-2.5 py-2 text-left text-sm font-semibold text-brand-700 hover:bg-brand-50 disabled:opacity-50"
             >
               {createMut.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-              Create "{text.trim()}"
+              Create “{text.trim()}”
             </button>
           )}
         </div>,

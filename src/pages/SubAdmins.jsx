@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Yup from "yup";
+import { Check, KeyRound, Minus, Pencil, ShieldCheck, Trash2 } from "lucide-react";
 import { getSubAdmins, createSubAdmin, updateSubAdmin, deleteSubAdmin, toggleSubAdminStatus, getPermissions } from "../api/subAdmin";
 import { useAuthStore } from "../store/authStore";
-import Modal from "../components/Modal";
-import Pagination from "../components/Pagination";
-import { ShieldCheck, Search, Edit2, Trash2, User as UserIcon, CheckCircle2, Circle, Eye, EyeOff, KeyRound, ToggleLeft, ToggleRight, AlertTriangle } from "lucide-react";
+import {
+  Alert, Avatar, Badge, Button, Card, CardToolbar, ConfirmDialog, Field, IconButton, Input, Modal, PageHeader, Pagination,
+  PasswordInput, RowActions, SearchInput, Switch, Table, TableEmpty, TableSkeleton, TBody, TD, TH, THead, TR, cn, toast, useDebouncedValue,
+} from "../components/ui";
+import { digitsOnly, getErrorMessage, usernameOnly, yupErrors } from "../lib/format";
+import { PasswordCell } from "./Users";
 
 const createSubAdminSchema = Yup.object({
   full_name: Yup.string().required("Full name is required").max(150),
@@ -29,7 +33,24 @@ const updateSubAdminSchema = Yup.object({
   password: Yup.string().test("min-len", "Minimum 6 characters", (v) => !v || v.length >= 6),
 });
 
-const inputClass = "w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all text-sm";
+const PAGE_SIZE = 10;
+const emptyForm = { full_name: "", email: "", username: "", mobile_number: "", password: "" };
+const permLabel = (key) => key.replace(/_/g, " ");
+
+/** Checkbox-looking indicator: checked / partial / empty. */
+function Check3({ state }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+        state === "none" ? "border-slate-300 bg-white" : "border-brand-600 bg-brand-600 text-white"
+      )}
+    >
+      {state === "all" && <Check size={13} strokeWidth={3} />}
+      {state === "some" && <Minus size={13} strokeWidth={3} />}
+    </span>
+  );
+}
 
 export default function SubAdmins() {
   const queryClient = useQueryClient();
@@ -40,29 +61,24 @@ export default function SubAdmins() {
   const canDelete = hasPermission("sub_admin_delete");
 
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput);
   const [modal, setModal] = useState({ open: false, mode: "create", item: null });
-  const [form, setForm] = useState({ full_name: "", email: "", username: "", mobile_number: "", password: "" });
+  const [form, setForm] = useState(emptyForm);
   const [selectedPerms, setSelectedPerms] = useState([]);
-  const [showPassword, setShowPassword] = useState(false);
   const [visiblePasswords, setVisiblePasswords] = useState({});
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
-  const [deleteConfirm, setDeleteConfirm] = useState({ open: false, subAdmin: null });
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState("");
 
-  const toggleRowPassword = (id) => {
-    setVisiblePasswords((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const { data, isLoading } = useQuery({ queryKey: ["sub-admins", page, search], queryFn: () => getSubAdmins({ page, limit: 10, search: search || undefined }) });
+  const { data, isLoading } = useQuery({ queryKey: ["sub-admins", page, search], queryFn: () => getSubAdmins({ page, limit: PAGE_SIZE, search: search || undefined }) });
   const { data: permsData } = useQuery({ queryKey: ["permissions"], queryFn: getPermissions });
 
   const subAdmins = data?.data?.data || [];
   const pagination = data?.data?.pagination || {};
   const allPermissions = permsData?.data?.data || [];
 
-  // Group permissions by module
   const permsByModule = allPermissions.reduce((acc, p) => {
     const mod = p.module || "General";
     if (!acc[mod]) acc[mod] = [];
@@ -70,31 +86,33 @@ export default function SubAdmins() {
     return acc;
   }, {});
 
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["sub-admins"] });
+
   const createMut = useMutation({
     mutationFn: createSubAdmin,
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["sub-admins"] }); closeModal(); },
-    onError: (err) => setError(err.response?.data?.error?.message || "Failed"),
+    onSuccess: () => { invalidate(); closeModal(); toast.success("Sub admin created"); },
+    onError: (err) => setError(getErrorMessage(err, "Failed")),
   });
   const updateMut = useMutation({
     mutationFn: ({ id, ...d }) => updateSubAdmin(id, d),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["sub-admins"] }); closeModal(); },
-    onError: (err) => setError(err.response?.data?.error?.message || "Failed"),
+    onSuccess: () => { invalidate(); closeModal(); toast.success("Sub admin updated"); },
+    onError: (err) => setError(getErrorMessage(err, "Failed")),
   });
   const toggleMut = useMutation({
     mutationFn: toggleSubAdminStatus,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sub-admins"] }),
+    onSuccess: () => invalidate(),
+    onError: (err) => toast.error(getErrorMessage(err, "Failed to update status")),
   });
   const deleteMut = useMutation({
     mutationFn: deleteSubAdmin,
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["sub-admins"] }); setDeleteConfirm({ open: false, subAdmin: null }); setDeleteError(""); },
-    onError: (err) => setDeleteError(err.response?.data?.error?.message || "Failed to delete sub-admin"),
+    onSuccess: () => { invalidate(); setDeleteTarget(null); setDeleteError(""); toast.success("Sub admin deleted"); },
+    onError: (err) => setDeleteError(getErrorMessage(err, "Failed to delete sub-admin")),
   });
 
-  const digitsOnly = (v) => v.replace(/\D/g, "");
-  const usernameOnly = (v) => v.replace(/[^a-z_]/g, "");
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const openCreate = () => {
-    setForm({ full_name: "", email: "", username: "", mobile_number: "", password: "" });
+    setForm(emptyForm);
     setSelectedPerms([]);
     setError("");
     setFieldErrors({});
@@ -111,18 +129,13 @@ export default function SubAdmins() {
 
   const closeModal = () => setModal({ open: false, mode: "create", item: null });
 
-  const togglePerm = (id) => {
-    setSelectedPerms((prev) => prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]);
-  };
+  const togglePerm = (id) => setSelectedPerms((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
   const toggleModule = (modulePerms) => {
     const ids = modulePerms.map((p) => p.id);
     const allSelected = ids.every((id) => selectedPerms.includes(id));
-    if (allSelected) {
-      setSelectedPerms((prev) => prev.filter((id) => !ids.includes(id)));
-    } else {
-      setSelectedPerms((prev) => [...new Set([...prev, ...ids])]);
-    }
+    if (allSelected) setSelectedPerms((prev) => prev.filter((id) => !ids.includes(id)));
+    else setSelectedPerms((prev) => [...new Set([...prev, ...ids])]);
   };
 
   const handleSubmit = async (e) => {
@@ -133,11 +146,7 @@ export default function SubAdmins() {
     try {
       await schema.validate(form, { abortEarly: false });
     } catch (err) {
-      if (err.inner) {
-        const errs = {};
-        err.inner.forEach((e) => { errs[e.path] = e.message; });
-        setFieldErrors(errs);
-      }
+      setFieldErrors(yupErrors(err));
       return;
     }
     if (modal.mode === "create") {
@@ -145,6 +154,7 @@ export default function SubAdmins() {
       if (isAdmin) payload.permission_ids = selectedPerms;
       createMut.mutate(payload);
     } else {
+      // eslint-disable-next-line no-unused-vars
       const { email, ...payload } = form;
       if (!payload.password) delete payload.password;
       if (isAdmin) payload.permission_ids = selectedPerms;
@@ -152,228 +162,177 @@ export default function SubAdmins() {
     }
   };
 
+  const showActions = canUpdate || canDelete;
+  const cols = showActions ? 6 : 5;
+  const isEdit = modal.mode === "edit";
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900">Sub Admins</h2>
-          <p className="text-slate-500">Manage sub-admins and their access permissions.</p>
-        </div>
-        {canCreate && (
-          <button onClick={openCreate} className="flex items-center justify-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 rounded-xl transition-all shadow-sm shadow-amber-200 font-medium">
-            <ShieldCheck size={20} />
-            Add Sub Admin
-          </button>
-        )}
-      </div>
+    <div>
+      <PageHeader
+        title="Sub admins"
+        description="Admin-panel accounts and what each one is allowed to do."
+        actions={canCreate && <Button leftIcon={ShieldCheck} onClick={openCreate}>Add sub admin</Button>}
+      />
 
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-        {/* Search header */}
-        <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-          <div className="relative max-w-sm">
-            <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search sub-admins..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all text-sm"
-            />
-          </div>
-        </div>
-
-        {isLoading ? (
-          <div className="p-12 text-center text-slate-400">Loading...</div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider font-semibold">
-                    <th className="px-6 py-4">Admin</th>
-                    <th className="px-6 py-4">Password</th>
-                    <th className="px-6 py-4">Permissions</th>
-                    <th className="px-6 py-4">Contact</th>
-                    <th className="px-6 py-4">Status</th>
-                    {(canUpdate || canDelete) && <th className="px-6 py-4 text-right">Actions</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {subAdmins.map((sa) => (
-                    <tr key={sa.id} className="hover:bg-slate-50/50 transition-colors group">
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-amber-50 overflow-hidden flex-shrink-0 border border-amber-100 flex items-center justify-center text-amber-600">
-                            {sa.profile_pic ? (
-                              <img src={sa.profile_pic} alt={sa.full_name} className="w-full h-full object-cover" />
-                            ) : (
-                              <span className="text-sm font-bold">{sa.full_name?.[0]?.toUpperCase() || <UserIcon size={20} />}</span>
-                            )}
-                          </div>
-                          <div>
-                            <div className="font-semibold text-slate-900">{sa.full_name}</div>
-                            <div className="text-xs text-slate-500">@{sa.username}</div>
-                          </div>
+      <Card>
+        <CardToolbar>
+          <SearchInput value={searchInput} onChange={(v) => { setSearchInput(v); setPage(1); }} placeholder="Search sub admins…" className="sm:max-w-sm sm:flex-1" />
+        </CardToolbar>
+        <Table>
+          <THead>
+            <tr>
+              <TH>Admin</TH>
+              <TH>Password</TH>
+              <TH>Permissions</TH>
+              <TH>Contact</TH>
+              <TH>Status</TH>
+              {showActions && <TH align="right">Actions</TH>}
+            </tr>
+          </THead>
+          {isLoading ? (
+            <TableSkeleton cols={cols} />
+          ) : subAdmins.length === 0 ? (
+            <TableEmpty colSpan={cols} icon={ShieldCheck} title={search ? "No sub admins match your search" : "No sub admins yet"} />
+          ) : (
+            <TBody>
+              {subAdmins.map((sa) => {
+                const perms = sa.permissions || [];
+                return (
+                  <TR key={sa.id}>
+                    <TD>
+                      <div className="flex items-center gap-3">
+                        <Avatar src={sa.profile_pic} name={sa.full_name} size="md" className="ring-0" />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-900">{sa.full_name}</div>
+                          <div className="truncate text-xs text-slate-500">@{sa.username}</div>
                         </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        {sa.plain_password ? (
-                          <div className="flex items-center gap-2">
-                            <code className="text-xs bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg font-mono text-slate-700 select-all">
-                              {visiblePasswords[sa.id] ? sa.plain_password : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"}
-                            </code>
-                            <button onClick={() => toggleRowPassword(sa.id)} className="p-1 text-slate-400 hover:text-slate-600 transition-colors" title={visiblePasswords[sa.id] ? "Hide" : "Show"}>
-                              {visiblePasswords[sa.id] ? <EyeOff size={14} /> : <Eye size={14} />}
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400 italic">Not available</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex flex-wrap gap-1.5 max-w-xs">
-                          {(sa.permissions || []).slice(0, 3).map((p) => (
-                            <span key={p.id} className="px-2 py-0.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 border border-amber-100">
-                              {p.key.replace(/_/g, " ")}
-                            </span>
-                          ))}
-                          {(sa.permissions || []).length > 3 && (
-                            <span className="px-2 py-0.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600">
-                              +{sa.permissions.length - 3} more
-                            </span>
-                          )}
-                          {(!sa.permissions || sa.permissions.length === 0) && (
-                            <span className="text-xs text-slate-400">No permissions</span>
-                          )}
+                      </div>
+                    </TD>
+                    <TD>
+                      <PasswordCell value={sa.plain_password} visible={!!visiblePasswords[sa.id]} onToggle={() => setVisiblePasswords((p) => ({ ...p, [sa.id]: !p[sa.id] }))} />
+                    </TD>
+                    <TD>
+                      <div className="flex max-w-xs flex-wrap gap-1.5">
+                        {perms.slice(0, 3).map((p) => (
+                          <Badge key={p.id} tone="brand" size="sm" className="capitalize">{permLabel(p.key)}</Badge>
+                        ))}
+                        {perms.length > 3 && <Badge tone="neutral" size="sm">+{perms.length - 3} more</Badge>}
+                        {perms.length === 0 && <span className="text-xs text-slate-400">No permissions</span>}
+                      </div>
+                    </TD>
+                    <TD>
+                      <div className="text-sm tabular-nums text-slate-700">{sa.mobile_number || "—"}</div>
+                      <div className="text-xs text-slate-500">{sa.email}</div>
+                    </TD>
+                    <TD>
+                      {canUpdate ? (
+                        <div className="flex items-center gap-2.5">
+                          <Switch size="sm" checked={!!sa.is_active} disabled={toggleMut.isPending} onChange={() => toggleMut.mutate(sa.id)} title={sa.is_active ? "Deactivate" : "Activate"} />
+                          <span className={`text-xs font-medium ${sa.is_active ? "text-emerald-700" : "text-slate-500"}`}>{sa.is_active ? "Active" : "Inactive"}</span>
                         </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-sm text-slate-600">{sa.mobile_number || "—"}</div>
-                        <div className="text-xs text-slate-400">{sa.email}</div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium ${sa.is_active ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${sa.is_active ? "bg-amber-500" : "bg-red-500"}`} />
-                          {sa.is_active ? "Active" : "Inactive"}
-                        </span>
-                      </td>
-                      {(canUpdate || canDelete) && (
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            {canUpdate && (
-                              <button onClick={() => toggleMut.mutate(sa.id)} className={`p-2 rounded-lg transition-all ${sa.is_active ? "text-amber-500 hover:text-amber-600 hover:bg-amber-50" : "text-slate-400 hover:text-amber-600 hover:bg-amber-50"}`} title={sa.is_active ? "Deactivate" : "Activate"}>
-                                {sa.is_active ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                              </button>
-                            )}
-                            {canUpdate && (
-                              <button onClick={() => openEdit(sa)} className="p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all" title="Edit">
-                                <Edit2 size={18} />
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button onClick={() => { setDeleteError(""); setDeleteConfirm({ open: true, subAdmin: sa }); }} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all" title="Delete permanently">
-                                <Trash2 size={18} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
+                      ) : (
+                        <Badge tone={sa.is_active ? "success" : "neutral"} dot>{sa.is_active ? "Active" : "Inactive"}</Badge>
                       )}
-                    </tr>
-                  ))}
-                  {subAdmins.length === 0 && <tr><td colSpan={(canUpdate || canDelete) ? 6 : 5} className="px-6 py-12 text-center text-slate-500">No sub-admins found</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={page} totalPages={pagination.total_pages || 1} onPageChange={setPage} />
-          </>
-        )}
-      </div>
+                    </TD>
+                    {showActions && (
+                      <TD align="right">
+                        <RowActions>
+                          {canUpdate && <IconButton icon={Pencil} label="Edit" tone="brand" onClick={() => openEdit(sa)} />}
+                          {canDelete && <IconButton icon={Trash2} label="Delete permanently" tone="danger" onClick={() => { setDeleteError(""); setDeleteTarget(sa); }} />}
+                        </RowActions>
+                      </TD>
+                    )}
+                  </TR>
+                );
+              })}
+            </TBody>
+          )}
+        </Table>
+        <Pagination page={page} totalPages={pagination.total_pages || 1} total={pagination.total} pageSize={PAGE_SIZE} onPageChange={setPage} />
+      </Card>
 
-      <Modal open={modal.open} onClose={closeModal} title={modal.mode === "create" ? "Add Sub Admin" : "Edit Sub Admin"} maxWidth="max-w-3xl">
-        {error && <div className="mb-4 p-3.5 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{error}</div>}
-        <form onSubmit={handleSubmit}>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Left column — Basic Info */}
+      <Modal
+        open={modal.open}
+        onClose={closeModal}
+        size="xl"
+        title={isEdit ? "Edit sub admin" : "Add sub admin"}
+        description={isEdit ? modal.item?.email : "Create an admin-panel account and choose what it can access."}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeModal}>Cancel</Button>
+            <Button type="submit" form="sub-admin-form" loading={createMut.isPending || updateMut.isPending}>
+              {isEdit ? "Save changes" : "Create sub admin"}
+            </Button>
+          </>
+        }
+      >
+        <form id="sub-admin-form" onSubmit={handleSubmit}>
+          {error && <Alert tone="danger" className="mb-5">{error}</Alert>}
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            {/* Basic info */}
             <div className="space-y-4">
-              <h4 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Basic Info</h4>
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-700">Full Name</label>
-                <input type="text" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className={inputClass} placeholder="e.g. Umang Dhami" />
-                {fieldErrors.full_name && <p className="text-xs text-red-500 mt-1">{fieldErrors.full_name}</p>}
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-700">Username</label>
-                <input type="text" value={form.username} onChange={(e) => setForm({ ...form, username: usernameOnly(e.target.value) })} maxLength={20} className={inputClass} placeholder="e.g. umang_admin" />
-                {fieldErrors.username && <p className="text-xs text-red-500 mt-1">{fieldErrors.username}</p>}
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-700">Email</label>
-                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} disabled={modal.mode === "edit"} className={inputClass + (modal.mode === "edit" ? " bg-slate-50 text-slate-500 cursor-not-allowed" : "")} placeholder="admin@example.com" />
-                {fieldErrors.email && <p className="text-xs text-red-500 mt-1">{fieldErrors.email}</p>}
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-700">Mobile</label>
-                <input type="text" value={form.mobile_number} onChange={(e) => setForm({ ...form, mobile_number: digitsOnly(e.target.value) })} maxLength={13} className={inputClass} placeholder="9876543210" />
-                {fieldErrors.mobile_number && <p className="text-xs text-red-500 mt-1">{fieldErrors.mobile_number}</p>}
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-slate-700">
-                  <span className="flex items-center gap-1.5">
-                    <KeyRound size={14} />
-                    Password {modal.mode === "edit" && <span className="text-slate-400 font-normal">— leave blank to keep</span>}
-                  </span>
-                </label>
-                {modal.mode === "edit" && modal.item?.plain_password && (
-                  <div className="flex items-center gap-2 mb-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl">
-                    <span className="text-xs text-amber-700 font-medium">Current:</span>
-                    <code className="text-xs font-mono text-amber-800 select-all">{modal.item.plain_password}</code>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Basic info</h4>
+              <Field label="Full name" required error={fieldErrors.full_name}>
+                <Input value={form.full_name} onChange={set("full_name")} placeholder="e.g. Umang Dhami" />
+              </Field>
+              <Field label="Username" required error={fieldErrors.username} hint="Lowercase letters and _ only">
+                <Input value={form.username} onChange={(e) => setForm({ ...form, username: usernameOnly(e.target.value) })} maxLength={20} placeholder="e.g. umang_admin" />
+              </Field>
+              <Field label="Email" required={!isEdit} error={fieldErrors.email} hint={isEdit ? "Email can't be changed" : undefined}>
+                <Input type="email" value={form.email} onChange={set("email")} disabled={isEdit} placeholder="admin@example.com" />
+              </Field>
+              <Field label="Mobile" error={fieldErrors.mobile_number}>
+                <Input value={form.mobile_number} onChange={(e) => setForm({ ...form, mobile_number: digitsOnly(e.target.value) })} maxLength={13} inputMode="numeric" placeholder="9876543210" />
+              </Field>
+              <Field label="Password" required={!isEdit} error={fieldErrors.password} hint={isEdit ? "Leave blank to keep the current password" : undefined}>
+                {isEdit && modal.item?.plain_password && (
+                  <div className="mb-2 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                    <KeyRound size={13} className="text-slate-400" />
+                    <span className="text-slate-500">Current:</span>
+                    <code className="select-all font-mono text-slate-800">{modal.item.plain_password}</code>
                   </div>
                 )}
-                <div className="relative">
-                  <input type={showPassword ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputClass + " pr-10"} placeholder={modal.mode === "edit" ? "Leave blank to keep current" : "••••••••"} />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-                {fieldErrors.password && <p className="text-xs text-red-500 mt-1">{fieldErrors.password}</p>}
-              </div>
+                <PasswordInput value={form.password} onChange={set("password")} autoComplete="new-password" placeholder={isEdit ? "Leave blank to keep current" : "Min. 6 characters"} />
+              </Field>
             </div>
 
-            {/* Right column — Permissions (only admin can edit) */}
+            {/* Permissions */}
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <h4 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Permissions</h4>
-                <span className="text-xs text-slate-400">{selectedPerms.length} selected</span>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Permissions</h4>
+                <Badge tone={selectedPerms.length ? "brand" : "neutral"} size="sm">
+                  {selectedPerms.length} of {allPermissions.length} selected
+                </Badge>
               </div>
               {!isAdmin ? (
-                <div className="border border-slate-200 rounded-xl p-6 text-center">
-                  <ShieldCheck size={32} className="mx-auto text-slate-300 mb-2" />
-                  <p className="text-sm text-slate-500">Only Admin can manage permissions.</p>
+                <div className="rounded-xl border border-slate-200 p-6 text-center">
+                  <ShieldCheck size={28} className="mx-auto mb-2 text-slate-300" />
+                  <p className="text-sm text-slate-500">Only the main admin can manage permissions.</p>
                   {selectedPerms.length > 0 && (
-                    <div className="mt-4 flex flex-wrap gap-1.5 justify-center">
+                    <div className="mt-4 flex flex-wrap justify-center gap-1.5">
                       {allPermissions.filter((p) => selectedPerms.includes(p.id)).map((p) => (
-                        <span key={p.id} className="px-2 py-0.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 border border-amber-100">
-                          {p.key.replace(/_/g, " ")}
-                        </span>
+                        <Badge key={p.id} tone="brand" size="sm" className="capitalize">{permLabel(p.key)}</Badge>
                       ))}
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-[360px] overflow-y-auto">
+                <div className="max-h-[26rem] overflow-y-auto rounded-xl border border-slate-200">
                   {Object.entries(permsByModule).map(([mod, perms]) => {
-                    const allSelected = perms.every((p) => selectedPerms.includes(p.id));
+                    const count = perms.filter((p) => selectedPerms.includes(p.id)).length;
+                    const state = count === 0 ? "none" : count === perms.length ? "all" : "some";
                     return (
                       <div key={mod} className="border-b border-slate-100 last:border-b-0">
                         <button
                           type="button"
                           onClick={() => toggleModule(perms)}
-                          className={`w-full flex items-center gap-2 px-4 py-2.5 text-left text-sm font-bold transition-colors ${allSelected ? "bg-amber-50 text-amber-700" : "bg-slate-50 text-slate-600 hover:bg-slate-100"}`}
+                          className="sticky top-0 z-[1] flex w-full items-center gap-3 bg-slate-50 px-4 py-2.5 text-left text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100"
                         >
-                          {allSelected ? <CheckCircle2 size={16} className="text-amber-500" /> : <Circle size={16} className="text-slate-300" />}
-                          <span className="capitalize">{mod.replace(/_/g, " ")}</span>
+                          <Check3 state={state} />
+                          <span className="flex-1 capitalize">{mod.replace(/_/g, " ")}</span>
+                          <span className="text-xs font-medium text-slate-400">{count}/{perms.length}</span>
                         </button>
-                        <div className="divide-y divide-slate-50">
+                        <div>
                           {perms.map((p) => {
                             const checked = selectedPerms.includes(p.id);
                             return (
@@ -381,13 +340,16 @@ export default function SubAdmins() {
                                 key={p.id}
                                 type="button"
                                 onClick={() => togglePerm(p.id)}
-                                className={`w-full flex items-center gap-3 px-4 py-2.5 pl-8 text-left text-sm transition-colors ${checked ? "bg-amber-50/50 text-amber-700" : "text-slate-600 hover:bg-slate-50"}`}
+                                className={cn(
+                                  "flex w-full items-start gap-3 py-2.5 pl-11 pr-4 text-left text-sm transition-colors",
+                                  checked ? "bg-brand-50/50 text-slate-900" : "text-slate-600 hover:bg-slate-50"
+                                )}
                               >
-                                {checked ? <CheckCircle2 size={16} className="text-amber-500 flex-shrink-0" /> : <Circle size={16} className="text-slate-300 flex-shrink-0" />}
-                                <div>
-                                  <span className="font-medium">{p.key.replace(/_/g, " ")}</span>
-                                  {p.description && <p className="text-xs text-slate-400">{p.description}</p>}
-                                </div>
+                                <Check3 state={checked ? "all" : "none"} />
+                                <span className="min-w-0">
+                                  <span className="block font-medium capitalize">{permLabel(p.key)}</span>
+                                  {p.description && <span className="block text-xs text-slate-500">{p.description}</span>}
+                                </span>
                               </button>
                             );
                           })}
@@ -395,50 +357,25 @@ export default function SubAdmins() {
                       </div>
                     );
                   })}
-                  {allPermissions.length === 0 && (
-                    <div className="px-4 py-8 text-center text-sm text-slate-400">No permissions available</div>
-                  )}
+                  {allPermissions.length === 0 && <div className="px-4 py-8 text-center text-sm text-slate-400">No permissions available</div>}
                 </div>
               )}
             </div>
           </div>
-
-          <div className="pt-6 flex gap-3">
-            <button type="button" onClick={closeModal} className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition-all">Cancel</button>
-            <button type="submit" disabled={createMut.isPending || updateMut.isPending} className="flex-1 px-4 py-2.5 rounded-xl bg-amber-600 text-white font-semibold hover:bg-amber-700 transition-all shadow-lg shadow-amber-200 disabled:opacity-50">
-              {modal.mode === "create" ? "Create Sub Admin" : "Save Changes"}
-            </button>
-          </div>
         </form>
       </Modal>
 
-      {/* Delete Confirmation Modal */}
-      <Modal open={deleteConfirm.open} onClose={() => { setDeleteConfirm({ open: false, subAdmin: null }); setDeleteError(""); }} title="" maxWidth="max-w-md">
-        <div className="text-center">
-          <div className="mx-auto w-24 h-24 rounded-full bg-red-100 flex items-center justify-center mb-4">
-            <AlertTriangle size={28} className="text-red-600" />
-          </div>
-          <h3 className="text-lg font-bold text-slate-900 mb-2">Delete Sub Admin</h3>
-          <p className="text-sm text-slate-500 mb-1">
-            Are you sure you want to permanently delete <span className="font-semibold text-slate-700">"{deleteConfirm.subAdmin?.full_name}"</span>?
-          </p>
-          <p className="text-xs text-slate-400 mb-1">This will also remove:</p>
-          <ul className="text-xs text-slate-500 mb-5 space-y-0.5">
-            <li>All assigned permissions</li>
-            <li>Active sessions</li>
-          </ul>
-          <p className="text-xs text-red-500 font-medium mb-5">This action cannot be undone.</p>
-          {deleteError && <div className="mb-4 p-3 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{deleteError}</div>}
-          <div className="flex gap-3">
-            <button onClick={() => { setDeleteConfirm({ open: false, subAdmin: null }); setDeleteError(""); }} className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition-all">
-              Cancel
-            </button>
-            <button onClick={() => deleteMut.mutate(deleteConfirm.subAdmin?.id)} disabled={deleteMut.isPending} className="flex-1 px-4 py-2.5 rounded-xl bg-red-600 text-white font-semibold hover:bg-red-700 transition-all shadow-lg shadow-red-200 disabled:opacity-50">
-              {deleteMut.isPending ? "Deleting..." : "Delete Permanently"}
-            </button>
-          </div>
-        </div>
-      </Modal>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => { setDeleteTarget(null); setDeleteError(""); }}
+        onConfirm={() => deleteMut.mutate(deleteTarget?.id)}
+        title="Delete sub admin?"
+        description={<>Are you sure you want to permanently delete <span className="font-semibold text-slate-900">{deleteTarget?.full_name}</span>? This will also remove:</>}
+        details={["All assigned permissions", "Active sessions"]}
+        confirmLabel="Delete permanently"
+        loading={deleteMut.isPending}
+        error={deleteError}
+      />
     </div>
   );
 }

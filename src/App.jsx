@@ -16,6 +16,7 @@ import Ledger from "./pages/Ledger";
 import LedgerCategories from "./pages/LedgerCategories";
 import Settings from "./pages/Settings";
 import { useAuthStore } from "./store/authStore";
+import { Toaster } from "./components/ui";
 
 function DashboardOrHome() {
   const { hasPermission } = useAuthStore();
@@ -54,6 +55,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
+      <Toaster />
     </QueryClientProvider>
   );
 }
